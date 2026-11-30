@@ -583,6 +583,89 @@ function Collapsible({ title, subtitle, children, defaultOpen = false }) {
   );
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// COPY MY ESSAY
+// Copies the written paragraphs in one click so students can paste the essay
+// into a document for their lecturer. Puts both HTML (real paragraphs in Word
+// and Google Docs) and plain text on the clipboard, with a fallback for
+// browsers that block the async Clipboard API.
+// ─────────────────────────────────────────────────────────────────────────────
+function escapeHtml(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+async function copyEssayToClipboard(paragraphs) {
+  const text = paragraphs.join("\n\n");
+  const html = paragraphs.map(p => `<p>${escapeHtml(p).replace(/\n/g, "<br>")}</p>`).join("");
+  try {
+    if (navigator.clipboard && window.ClipboardItem) {
+      await navigator.clipboard.write([new ClipboardItem({
+        "text/plain": new Blob([text], { type: "text/plain" }),
+        "text/html": new Blob([html], { type: "text/html" })
+      })]);
+      return;
+    }
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+  } catch {
+    // Fall through to the legacy method below.
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  const ok = document.execCommand("copy");
+  document.body.removeChild(ta);
+  if (!ok) throw new Error("copy failed");
+}
+
+function CopyEssayButton({ paras }) {
+  const [status, setStatus] = useState(null); // null | "copied" | "error"
+  const timerRef = useRef(null);
+  useEffect(() => () => clearTimeout(timerRef.current), []);
+
+  const written = paras.map(p => p.text.trim()).filter(Boolean);
+  const missing = paras.filter(p => !p.text.trim()).map(p => p.num);
+
+  const handleCopy = async () => {
+    clearTimeout(timerRef.current);
+    try {
+      await copyEssayToClipboard(written);
+      setStatus("copied");
+    } catch {
+      setStatus("error");
+    }
+    timerRef.current = setTimeout(() => setStatus(null), 4000);
+  };
+
+  return (
+    <div>
+      <button
+        className="mit-btn mit-btn-secondary"
+        onClick={handleCopy}
+        disabled={written.length === 0}
+        aria-describedby="a2-copy-hint"
+      >
+        {status === "copied" ? "✓ Copied!" : "📋 Copy My Essay"}
+      </button>
+      <div id="a2-copy-hint" role="status" style={{ fontSize: 12, color: status === "error" ? "#7A3818" : "#7A6B60", marginTop: 8 }}>
+        {status === "error"
+          ? "Couldn't copy automatically. Select the text in each box and copy it instead."
+          : status === "copied" && missing.length > 0
+            ? `Copied. Paragraph ${missing.join(" and ")} ${missing.length === 1 ? "is" : "are"} still empty.`
+            : status === "copied"
+              ? "Your essay is on the clipboard. Paste it into your document."
+              : "Copies all three paragraphs so you can paste them into a document for your lecturer."}
+      </div>
+    </div>
+  );
+}
+
 function LinkButton({ href, children }) {
   return (
     <a href={href} target="_blank" rel="noreferrer" className="mit-btn mit-btn-secondary mit-btn-sm" style={{ textDecoration: "none", display: "inline-block" }}>
@@ -1512,6 +1595,11 @@ export default function App({ onBack, firstName: initialFirstName = "", surname:
             </section>
           );
         })}
+
+        {/* COPY */}
+        <section style={{ ...cardStyle, textAlign: "center" }} className="a2-card-pad">
+          <CopyEssayButton paras={PARAGRAPHS.map(para => ({ num: para.num, text: pVals[para.key] }))} />
+        </section>
 
         {/* SUBMIT */}
         <section style={{ ...cardStyle, textAlign: "center" }} className="a2-card-pad">
